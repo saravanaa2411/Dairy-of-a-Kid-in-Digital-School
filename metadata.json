@@ -1,0 +1,8 @@
+{
+  "name": "Diary of a Kid in Digital School",
+  "description": "An illustrated, multi-voice narrated story maker adapting all 10 days of Diary of a Kid in Digital School by VSK, with script & voice editing, original PDF manuscript plates, and Gemini Managed Agent commissioning.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
