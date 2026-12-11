@@ -1,4 +1,5 @@
 import { GoogleGenAI, Modality, Type } from "../genaiProxy";
+import { createDiaryCommissionFallbackStorybook } from "../data/diaryBook";
 import {
   ALL_CLASSIC_STORYBOOKS,
   createBespokeFairytaleStorybook,
@@ -412,8 +413,18 @@ async function runServerProxiedFallbackPipeline(
     }
   }
 
+  const isDiaryUniverse =
+    /aarav|classify|digital school|rohan|amma|appa|book 2|diary/i.test(opts.prompt);
+
   const resultStorybook: Storybook = matchedClassic
     ? JSON.parse(JSON.stringify(matchedClassic))
+    : isDiaryUniverse
+    ? createDiaryCommissionFallbackStorybook(
+        opts.prompt,
+        opts.visualStyle,
+        opts.narratorVoice,
+        opts.paletteKey || "regency"
+      )
     : createBespokeFairytaleStorybook(
         opts.prompt,
         opts.visualStyle,
@@ -570,12 +581,19 @@ Return a JSON object with:
   }
 
   const parsed = JSON.parse(specResp.text || "{}");
-  const fallbackBook = createBespokeFairytaleStorybook(
-    opts.prompt,
-    opts.visualStyle,
-    opts.narratorVoice,
-    opts.paletteKey || "regency"
-  );
+  const fallbackBook = isDiaryUniverse
+    ? createDiaryCommissionFallbackStorybook(
+        opts.prompt,
+        opts.visualStyle,
+        opts.narratorVoice,
+        opts.paletteKey || "regency"
+      )
+    : createBespokeFairytaleStorybook(
+        opts.prompt,
+        opts.visualStyle,
+        opts.narratorVoice,
+        opts.paletteKey || "regency"
+      );
 
   opts.onStageChange(
     2,
@@ -591,10 +609,12 @@ Return a JSON object with:
     // Use SVG plate fallback
   }
 
-  const romans = ["I", "II", "III"];
+  const romans = ["I", "II", "III", "IV", "V", "VI"];
+  const rawFolios = Array.isArray(parsed.folios) ? parsed.folios.slice(0, 6) : [];
+  const totalPlatesRoman = romans[Math.max(0, rawFolios.length - 1)] || "III";
   const pages = await Promise.all(
-    (parsed.folios || []).slice(0, 3).map(async (f: any, idx: number) => {
-      let plateUrl = fallbackBook.pages[idx]?.imageUrl;
+    rawFolios.map(async (f: any, idx: number) => {
+      let plateUrl = (fallbackBook.pages[idx] || fallbackBook.pages[0])?.imageUrl;
       try {
         plateUrl = await generateStudioIllustration(
           `${f.scenePrompt}. ${opts.visualStyle}. Flat 2D illustration directly on uniform archival paper (#F6F2EA) filling the 16:9 canvas edge-to-edge, no text, no borders.`,
@@ -634,26 +654,26 @@ Return a JSON object with:
 
       return {
         pageNumber: idx + 1,
-        sceneLabel: `SCENE ${romans[idx] || "I"}`,
+        sceneLabel: `SCENE ${romans[idx] || String(idx + 1)}`,
         folioLabel: `FOLIO I.${idx + 1}`,
         chapterTitle: "CHAPTER I",
         narrativeText: turns[0]?.text || opts.prompt,
         illustrationPrompt: f.scenePrompt,
-        imageCaption: f.caption || `Scene ${romans[idx]}`,
+        imageCaption: f.caption || `Scene ${romans[idx] || idx + 1}`,
         imageUrl: plateUrl,
         dioramaUrl: plateUrl,
         audioDataUrl: pageAudioUrl,
         plates: [
           {
-            plateNumberRoman: romans[idx] || "I",
-            plateLabel: `PLATE ${romans[idx] || "I"} OF III`,
-            title: f.caption || `Scene ${romans[idx]}`,
+            plateNumberRoman: romans[idx] || String(idx + 1),
+            plateLabel: `PLATE ${romans[idx] || String(idx + 1)} OF ${totalPlatesRoman}`,
+            title: f.caption || `Scene ${romans[idx] || idx + 1}`,
             illustrationPrompt: f.scenePrompt,
             imageUrl: plateUrl,
           },
           {
             plateNumberRoman: "I",
-            plateLabel: `PLATE ${romans[idx] || "I"} OF III`,
+            plateLabel: `PLATE ${romans[idx] || String(idx + 1)} OF ${totalPlatesRoman}`,
             title: `${f.caption || "Scene"} (Character Plate)`,
             illustrationPrompt: parsed.charSheetPrompt,
             imageUrl: charSheetDataUrl,
@@ -786,7 +806,11 @@ export async function synthesizeFolioTurnsWithGeminiTts(
 ): Promise<{ turns: DialogueLine[]; combinedWavUrl?: string; synthesizedCount: number }> {
   const ai = new GoogleGenAI();
   const ttsModels = ["gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"];
-  const updatedTurns: DialogueLine[] = dialogueLines.map((l) => ({ ...l }));
+  // Clear any stale turn audio so un-synthesized turns fall back to browser speech rather than stale audio
+  const updatedTurns: DialogueLine[] = dialogueLines.map((l) => ({
+    ...l,
+    audioDataUrl: undefined,
+  }));
   const pcmParts: Uint8Array[] = [];
   let synthesizedCount = 0;
 
@@ -812,27 +836,32 @@ export async function synthesizeFolioTurnsWithGeminiTts(
 
         let pcmBytes: Uint8Array | null = null;
         for (const model of ttsModels) {
-          try {
-            const response = await ai.models.generateContent({
-              model,
-              contents: promptText,
-              config: {
-                responseModalities: [Modality.AUDIO],
-                speechConfig: {
-                  voiceConfig: {
-                    prebuiltVoiceConfig: { voiceName },
+          for (let attempt = 0; attempt < 2 && !pcmBytes; attempt++) {
+            try {
+              const response = await ai.models.generateContent({
+                model,
+                contents: promptText,
+                config: {
+                  responseModalities: [Modality.AUDIO],
+                  speechConfig: {
+                    voiceConfig: {
+                      prebuiltVoiceConfig: { voiceName },
+                    },
                   },
                 },
-              },
-            });
-            const b64 = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-            if (b64) {
-              pcmBytes = base64PcmToBytes(b64);
-              break;
+              });
+              const b64 = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+              if (b64) {
+                pcmBytes = base64PcmToBytes(b64);
+                break;
+              }
+            } catch {
+              if (attempt === 0) {
+                await new Promise((r) => setTimeout(r, 250));
+              }
             }
-          } catch {
-            // Try fallback TTS model
           }
+          if (pcmBytes) break;
         }
 
         if (pcmBytes && pcmBytes.length > 0) {
@@ -858,6 +887,8 @@ export async function synthesizeFolioTurnsWithGeminiTts(
       pcmParts.push(res.pcm);
       // 360ms natural breath pause between turns
       pcmParts.push(new Uint8Array(Math.round(0.36 * 24000) * 2));
+    } else {
+      updatedTurns[i].audioDataUrl = undefined;
     }
   }
 

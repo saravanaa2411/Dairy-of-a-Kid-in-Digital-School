@@ -8,7 +8,7 @@ import { GoogleGenAI, Modality } from "@google/genai";
 const execFileAsync = util.promisify(execFile);
 
 const SAMPLE_RATE = 24000;
-const ROMANS = ["I", "II", "III", "IV", "V", "VI"];
+const ROMANS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
 
 const VALID_GEMINI_VOICES = [
   "Kore",
@@ -305,33 +305,38 @@ async function synthesizeTurnPcm(
 
   const ttsModels = ["gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"];
   for (const model of ttsModels) {
-    throwIfAborted(signal);
-    try {
-      const response = await ai.models.generateContent({
-        model,
-        contents: prompt,
-        config: {
-          responseModalities: [Modality.AUDIO],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName },
+    for (let attempt = 0; attempt < 2; attempt++) {
+      throwIfAborted(signal);
+      try {
+        const response = await ai.models.generateContent({
+          model,
+          contents: prompt,
+          config: {
+            responseModalities: [Modality.AUDIO],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName },
+              },
             },
           },
-        },
-      });
-      const b64 = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-      if (b64) {
-        const rawBytes = Buffer.from(b64, "base64");
-        // Strip RIFF WAV header if model returned WAV instead of raw PCM
-        const pcmBytes =
-          rawBytes.length > 44 && rawBytes.subarray(0, 4).toString("ascii") === "RIFF"
-            ? rawBytes.subarray(44)
-            : rawBytes;
-        return masterVoiceTurnPcm16(pcmBytes, SAMPLE_RATE);
+        });
+        const b64 = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+        if (b64) {
+          const rawBytes = Buffer.from(b64, "base64");
+          // Strip RIFF WAV header if model returned WAV instead of raw PCM
+          const pcmBytes =
+            rawBytes.length > 44 && rawBytes.subarray(0, 4).toString("ascii") === "RIFF"
+              ? rawBytes.subarray(44)
+              : rawBytes;
+          return masterVoiceTurnPcm16(pcmBytes, SAMPLE_RATE);
+        }
+      } catch (err: any) {
+        if (signal?.aborted || err?.name === "AbortError") throw err;
+        console.warn(`[storybookSynthesizer] TTS model ${model} warning (attempt ${attempt + 1}):`, err?.message || err);
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 250));
+        }
       }
-    } catch (err: any) {
-      if (signal?.aborted || err?.name === "AbortError") throw err;
-      console.warn(`[storybookSynthesizer] TTS model ${model} warning:`, err?.message || err);
     }
   }
   return null;
@@ -729,6 +734,7 @@ export async function synthesizeStorybookMediaOnServer(
           const lineWav = buildWavBuffer(pcm, SAMPLE_RATE);
           line.audioDataUrl = `data:audio/wav;base64,${lineWav.toString("base64")}`;
         } else {
+          delete line.audioDataUrl;
           const estSec = Math.max(2.2, Math.round(String(line.text || "").length / 15));
           turnPcm = Buffer.alloc(Math.round(estSec * SAMPLE_RATE) * 2, 0);
         }

@@ -234,9 +234,9 @@ body,
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding: 28px 0 24px;
-  gap: 0.62em;
-  font-size: clamp(20px, 1.38vw, 26px);
+  padding: 20px 0 18px;
+  gap: 0.52em;
+  font-size: clamp(18.5px, 1.26vw, 24px);
 }
 
 .austen-folio-body::before {

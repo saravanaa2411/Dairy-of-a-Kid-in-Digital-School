@@ -34,7 +34,7 @@ const DEFAULT_PALETTE = {
   coverSpine: "#2B3F31",
 };
 
-const ROMANS = ["I", "II", "III", "IV", "V", "VI"];
+const ROMANS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
 
 export function normalizeManagedAgentStorybook(
   rawInput: Record<string, any>,
@@ -256,7 +256,7 @@ export function normalizeManagedAgentStorybook(
               {
                 plateNumberRoman: rom,
                 plateLabel: `PLATE ${rom} OF ${
-                  ROMANS[Math.min(raw.pages.length - 1, 5)] || "III"
+                  ROMANS[Math.min(raw.pages.length - 1, ROMANS.length - 1)] || "III"
                 }`,
                 title: pageCaption,
                 illustrationPrompt: p.illustrationPrompt || "",
@@ -317,8 +317,10 @@ export function normalizeManagedAgentStorybook(
     );
     const folioCount = Math.max(
       1,
-      Math.min(3, maxFolioIdx + 1 || raw.scenes.length)
+      Math.min(6, maxFolioIdx + 1 || raw.scenes.length)
     );
+
+    const indexedTurns = allTurns.map((t, globalIdx) => ({ t, globalIdx }));
 
     for (let fIdx = 0; fIdx < folioCount; fIdx++) {
       const pnum = fIdx + 1;
@@ -336,17 +338,17 @@ export function normalizeManagedAgentStorybook(
         sceneObj.image_url ||
         "https://www.gstatic.com/aistudio/starter-apps/audio-storybooks/dioramas/01_pride_and_prejudice_diorama_scene_1.png";
 
-      const folioTurns = allTurns.filter((t, tIdx) => {
+      const folioTurns = indexedTurns.filter(({ t, globalIdx }) => {
         const tf = getTurnFolioIdx(t);
         return typeof tf === "number"
           ? tf === fIdx
-          : Math.floor((tIdx / Math.max(1, allTurns.length)) * folioCount) ===
+          : Math.floor((globalIdx / Math.max(1, allTurns.length)) * folioCount) ===
               fIdx;
       });
 
-      const dialogueLines = folioTurns.map((t: any, tIdx: number) => {
+      const dialogueLines = folioTurns.map(({ t, globalIdx }) => {
         const turnWavKey = Object.keys(audioAssets).find((k) =>
-          k.includes(`turn_${String(tIdx).padStart(2, "0")}`)
+          k.includes(`turn_${String(globalIdx).padStart(2, "0")}`)
         );
         return {
           speaker: t.speaker || t.speaker_key || "Narrator",
